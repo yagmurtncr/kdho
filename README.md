@@ -1,19 +1,38 @@
-# kdho
+# kdho: a fairer error rate for Turkish speech recognition
+
+**Saying "geldi" instead of "gelmedi" reverses the meaning. Saying "evlerden" instead of "evlerde" is a tiny slip. The standard metric (WER) counts both as the same mistake. KDHO doesn't.**
 
 [![tests](https://github.com/yagmurtncr/kdho/actions/workflows/tests.yml/badge.svg)](https://github.com/yagmurtncr/kdho/actions/workflows/tests.yml)
 [![PyPI](https://img.shields.io/pypi/v/kdho)](https://pypi.org/project/kdho/)
 [![Hugging Face demo](https://img.shields.io/badge/%F0%9F%A4%97%20demo-yagmurtuncer%2Fkdho-yellow)](https://huggingface.co/spaces/yagmurtuncer/kdho)
 
-**Links:** [PyPI](https://pypi.org/project/kdho/) · [Try it in the browser (Hugging Face)](https://huggingface.co/spaces/yagmurtuncer/kdho) ·
-[Hugging Face `evaluate`](https://huggingface.co/spaces/yagmurtuncer/kdho): `evaluate.load("yagmurtuncer/kdho")` ·
-[Turkish ASR Leaderboard](https://huggingface.co/spaces/yagmurtuncer/turkish-asr-leaderboard) (KDHO column for 26 models)
+**English** · [Türkçe](README.tr.md)
 
-**KDHO** (*Kök ve Ek Duyarlı Hata Oranı*, Root- and Affix-Aware Error Rate) is a word error rate for Turkish speech
-recognition that understands morphology.
+## What is this?
 
-Turkish is agglutinative: one word carries a root and a chain of suffixes. WER counts *evlerde → evlerden* (one case
-suffix wrong) exactly like *evlerde → okullarda* (a different word) or *geldi → gelmedi* (meaning reversed). KDHO keeps
-the word as the unit, but prices each substitution with a morphological analysis of the two words:
+When a speech recognition system turns audio into text, we measure how wrong it is with the **word error rate (WER)**: every wrong word costs 1. That works for English, but Turkish builds words from a root plus a chain of suffixes, so a single word can be "almost right" or "completely wrong":
+
+| Reference | System output | What happened | WER | KDHO |
+|---|---|---|---|---|
+| evlerde geldik | evlerden geldik | one case suffix differs | full error | **small error** (0.125) |
+| ali eve geldi | ali eve gelmedi | meaning reversed (negation) | full error | **full error** (0.333) |
+| bu kitapları ... | bu kitabı ... | same root, fewer suffixes | full error | **partial error** |
+
+**KDHO** (*Kök ve Ek Duyarlı Hata Oranı*, Root- and Affix-Aware Error Rate) looks inside each wrong word: same root with different suffixes costs less, a different root or a flipped negation costs the full price. It is a drop-in replacement for WER, one `pip install` away, and it is also available in Hugging Face `evaluate`.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Reference text<br/>+ system output"] --> B["Align words<br/>(like WER)"]
+    B --> C{"Same word?"}
+    C -- yes --> Z["cost 0"]
+    C -- no --> D["Morphological analysis<br/>root + suffixes"]
+    D --> E{"Different root,<br/>negation flip or<br/>unknown word?"}
+    E -- yes --> F["cost 1<br/>(full error)"]
+    E -- no --> G["cost λ · suffix distance<br/>(partial error)"]
+    Z & F & G --> H["KDHO score<br/>0 ≤ KDHO ≤ WER"]
+```
 
 | Case | Cost |
 |---|---|
@@ -23,16 +42,41 @@ the word as the unit, but prices each substitution with a morphological analysis
 | either word cannot be analyzed | 1 |
 | same root, affix difference | λ · d_M (normalized edit distance between affix tags, λ = 0.5) |
 
-Deletions and insertions cost 1 and the cost is used inside the alignment, so **0 ≤ KDHO ≤ WER** always holds.
-All scores are error rates: **lower is better**.
+Deletions and insertions cost 1 and the cost is used inside the alignment, so **0 ≤ KDHO ≤ WER** always holds. All scores are error rates: **lower is better**.
 
-## Install
+## Does it match human judgment?
+
+Tested on a balanced Turkish test set (7 sources × 743 utterances, 14 open ASR models):
+
+```mermaid
+xychart-beta
+    title "Agreement with human meaning-change ratings (Spearman ρ, higher is better)"
+    x-axis ["WER", "KDHO"]
+    y-axis "Spearman ρ" 0 --> 1
+    bar [0.75, 0.83]
+```
+
+```mermaid
+xychart-beta
+    title "Negation error ranked above a similar-looking suffix error (% of 72,800 outputs)"
+    x-axis ["CER", "KDHO"]
+    y-axis "%" 0 --> 100
+    bar [67, 97]
+```
+
+- KDHO agrees with human ratings of how much the meaning changed better than WER (ρ 0.83 vs 0.75, 48 pairs).
+- On negation errors, KDHO matches the ordering of 3 independent human raters 78 % of the time, CER 52 %.
+- Across 72,800 system outputs, KDHO ranks a negation error above a character-matched suffix error 97 % of the time, CER 67 %.
+
+## Try it
+
+**In the browser:** [huggingface.co/spaces/yagmurtuncer/kdho](https://huggingface.co/spaces/yagmurtuncer/kdho), type a reference and a system output, see the score and the explanation.
+
+**In Python:**
 
 ```bash
 pip install kdho
 ```
-
-## Use
 
 ```python
 import kdho
@@ -54,7 +98,9 @@ for step in kdho.explain("bu kitapları yarın okumayacağım", "bu kitabı yar�
 # ('negation', 'okumayacağım', 'okuyacağım', 1.0)
 ```
 
-### Command line
+**With Hugging Face `evaluate`:** `evaluate.load("yagmurtuncer/kdho")`
+
+**On the command line:**
 
 ```bash
 kdho explain "ali eve geldi" "ali eve gelmedi"
@@ -62,7 +108,8 @@ kdho score --ref refs.txt --hyp hyps.txt --numbers --details         # one sente
 kdho score --jsonl outputs.jsonl --ref-key ref_norm --hyp-key hyp_norm
 ```
 
-### Options
+<details>
+<summary><b>Options</b></summary>
 
 | Argument | Default | Meaning |
 |---|---|---|
@@ -71,31 +118,20 @@ kdho score --jsonl outputs.jsonl --ref-key ref_norm --hyp-key hyp_norm
 | `verbalize_numbers` | False | spell out digits in Turkish: *%50* → *yüzde elli*, *1990'da* → *bin dokuz yüz doksanda* |
 | `return_details` | False | add operation counts by type |
 
-Helpers: `kdho.normalize_text`, `kdho.turkish_lower`, `kdho.verbalize_numbers`, `kdho.number_to_words`,
-`kdho.substitution_cost`, `kdho.analyze`.
+Helpers: `kdho.normalize_text`, `kdho.turkish_lower`, `kdho.verbalize_numbers`, `kdho.number_to_words`, `kdho.substitution_cost`, `kdho.analyze`.
+</details>
 
-## Validation
+<details>
+<summary><b>Notes</b></summary>
 
-On a balanced Turkish test set (7 sources × 743 utterances, 14 open ASR models):
-
-- Agreement with human meaning-change ratings (Spearman ρ, 48 pairs): KDHO 0.83, WER 0.75.
-- Negation errors, 3 independent raters: agreement with the human ordering KDHO 78 %, CER 52 %.
-- 72,800 system outputs: a negation error is ranked above a character-matched affix error 97 % of the time by KDHO,
-  67 % by CER.
-
-## Notes and limitations
-
-- Morphological analysis uses [Zeyrek](https://github.com/obulat/zeyrek) 0.1.3 (pinned). `kdho` fixes three issues of
-  that version at import time: history-dependent analyses, a fake `Unk` analysis for unknown words, and unstable
-  candidate order. Results are deterministic.
+- Morphological analysis uses [Zeyrek](https://github.com/obulat/zeyrek) 0.1.3 (pinned). `kdho` fixes three issues of that version at import time: history-dependent analyses, a fake `Unk` analysis for unknown words, and unstable candidate order. Results are deterministic.
 - Analysis is context-free; spelling variants (*olacak/olucak*) and synonyms count as full errors.
-- The first call downloads NLTK's `punkt` tokenizer if it is missing. If that fails (offline, proxy), `kdho` raises a
-  clear error instead of silently scoring every word as unanalyzable. Install it manually with
-  `python -m nltk.downloader punkt punkt_tab`.
+- The first call downloads NLTK's `punkt` tokenizer if it is missing. If that fails (offline, proxy), `kdho` raises a clear error instead of silently scoring every word as unanalyzable. Install it manually with `python -m nltk.downloader punkt punkt_tab`.
+</details>
 
-## Links
+## Related
 
-- [Turkish ASR Leaderboard](https://huggingface.co/spaces/yagmurtuncer/turkish-asr-leaderboard): 19 open models ranked with WER / CER
+- [Turkish ASR Leaderboard](https://huggingface.co/spaces/yagmurtuncer/turkish-asr-leaderboard): open Turkish speech recognition models ranked with WER, CER and KDHO
 - [TurkASR-Bench](https://huggingface.co/datasets/yagmurtuncer/turkasr-bench): the balanced test set used for validation
 
 ## Citation

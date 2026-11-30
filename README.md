@@ -22,17 +22,7 @@ When a speech recognition system turns audio into text, we measure how wrong it 
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A["Reference text<br/>+ system output"] --> B["Align words<br/>(like WER)"]
-    B --> C{"Same word?"}
-    C -- yes --> Z["cost 0"]
-    C -- no --> D["Morphological analysis<br/>root + suffixes"]
-    D --> E{"Different root,<br/>negation flip or<br/>unknown word?"}
-    E -- yes --> F["cost 1<br/>(full error)"]
-    E -- no --> G["cost λ · suffix distance<br/>(partial error)"]
-    Z & F & G --> H["KDHO score<br/>0 ≤ KDHO ≤ WER"]
-```
+![How KDHO scores a transcript](docs/images/how_it_works_en.svg)
 
 | Case | Cost |
 |---|---|
@@ -48,21 +38,7 @@ Deletions and insertions cost 1 and the cost is used inside the alignment, so **
 
 Tested on a balanced Turkish test set (7 sources × 743 utterances, 14 open ASR models):
 
-```mermaid
-xychart-beta
-    title "Agreement with human meaning-change ratings (Spearman ρ, higher is better)"
-    x-axis ["WER", "KDHO"]
-    y-axis "Spearman ρ" 0 --> 1
-    bar [0.75, 0.83]
-```
-
-```mermaid
-xychart-beta
-    title "Negation error ranked above a similar-looking suffix error (% of 72,800 outputs)"
-    x-axis ["CER", "KDHO"]
-    y-axis "%" 0 --> 100
-    bar [67, 97]
-```
+![Which metric agrees with people](docs/images/human_agreement_en.svg)
 
 - KDHO agrees with human ratings of how much the meaning changed better than WER (ρ 0.83 vs 0.75, 48 pairs).
 - On negation errors, KDHO matches the ordering of 3 independent human raters 78 % of the time, CER 52 %.
